@@ -27,7 +27,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34)
+@Config(sdk = {31, 34})
 public class TabletControllerTest {
     private Application app;
     private TabletController controller;

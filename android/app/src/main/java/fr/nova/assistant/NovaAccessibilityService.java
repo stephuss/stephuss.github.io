@@ -1,6 +1,7 @@
 package fr.nova.assistant;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.Manifest;
 import android.app.KeyguardManager;
@@ -11,6 +12,7 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -45,8 +47,17 @@ public class NovaAccessibilityService extends AccessibilityService implements Sp
     private TabletController controller;
 
     @Override protected void onServiceConnected() {
-        // Aucun événement n'est demandé, le cache des fenêtres ne serait donc jamais rafraîchi.
-        setCacheEnabled(false);
+        // Sans événements reçus, le cache du contenu des fenêtres n'est jamais rafraîchi : NOVA lirait un ancien écran.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setCacheEnabled(false);
+        } else {
+            // Android 12 ne permet pas de couper ce cache : les événements le tiennent à jour, NOVA ne les exploite pas.
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+                setServiceInfo(info);
+            }
+        }
         windows = getSystemService(WindowManager.class);
         controller = new TabletController(this);
         speech = new Speech(this, this);

@@ -118,8 +118,7 @@ final class TabletController {
         ResolveInfo best = null;
         int bestScore = 0;
         int bestLength = 0;
-        for (ResolveInfo app : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-                PackageManager.ResolveInfoFlags.of(0))) {
+        for (ResolveInfo app : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
             String label = app.loadLabel(pm).toString();
             int score = CommandParser.match(name, label);
             if (score > bestScore || (score == bestScore && score > 0 && label.length() < bestLength)) {

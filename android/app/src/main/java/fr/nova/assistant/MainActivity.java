@@ -29,6 +29,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -221,7 +222,7 @@ public class MainActivity extends Activity implements Speech.Listener {
             if (!HOST.equals(url.getHost())) return null;
             String name = url.getLastPathSegment();
             try (InputStream in = getAssets().open(name == null ? "" : name)) {
-                byte[] data = in.readAllBytes();
+                byte[] data = readAll(in);
                 if (name.equals("index.html")) {
                     data = new String(data, StandardCharsets.UTF_8)
                             .replaceFirst("<head>", "<head><script src=\"native.js\"></script>").getBytes(StandardCharsets.UTF_8);
@@ -233,6 +234,14 @@ public class MainActivity extends Activity implements Speech.Listener {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
             }
         }
+    }
+
+    /** InputStream.readAllBytes n'existe qu'à partir d'Android 13. */
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+        return out.toByteArray();
     }
 
     /** Méthodes visibles depuis la page, appelées hors du thread principal. */
