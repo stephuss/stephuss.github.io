@@ -20,6 +20,13 @@ Une fois l'accessibilité active, un bouton **N** flotte au-dessus des autres ap
 | Son et écran | volume à 50 · monte le son · coupe le son · luminosité à 30 · pause · chanson suivante · allume la lampe |
 | Temps | alarme à 7 h 30 · minuteur 5 minutes · rappelle-moi à 15 h de sortir les poubelles · ouvre l'agenda · ajoute un rendez-vous dentiste demain à 14 h |
 | Navigation | accueil · retour · applications récentes · notifications · descends · remonte · appuie sur Envoyer · écris Bonjour · capture d'écran · verrouille |
+| Recherche ciblée | cherche recette de crêpes sur YouTube · trouve boulangerie sur la carte · itinéraire vers Lyon · joue Édith Piaf |
+| Écran | affiche les numéros, puis « numéro 12 » · lis l'écran · appui long sur Photo · balaie vers la gauche · efface le texte · valide · écran partagé |
+
+**Enchaîner :** « ouvre YouTube puis attends 3 secondes puis monte le son ». Si une action échoue, la suite est annulée ; « stop » arrête tout.
+
+**Routines :** « quand je dis cinéma, fais luminosité à 20 puis ouvre Netflix », ensuite « cinéma » suffit. « Mes routines » les liste,
+« supprime la routine cinéma » en retire une. Elles se gèrent aussi dans ⚙ Réglages.
 
 Tout le reste (météo, notes, calculs…) est traité par la page NOVA.
 

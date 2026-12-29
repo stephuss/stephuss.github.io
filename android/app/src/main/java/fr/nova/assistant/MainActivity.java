@@ -246,9 +246,12 @@ public class MainActivity extends Activity implements Speech.Listener {
 
     /** Méthodes visibles depuis la page, appelées hors du thread principal. */
     private final class Bridge {
-        private final TabletController controller = new TabletController(MainActivity.this);
+        private final TabletController controller = new TabletController(MainActivity.this, text -> emit("say", text));
 
         @JavascriptInterface public String command(String phrase) { return controller.handle(phrase); }
+        @JavascriptInterface public String routines() { return new JSONObject(controller.routines().all()).toString(); }
+        @JavascriptInterface public String saveRoutine(String name, String actions) { return controller.routines().save(name, actions).text; }
+        @JavascriptInterface public String deleteRoutine(String name) { return controller.routines().delete(name).text; }
         @JavascriptInterface public void startListening() { runOnUiThread(MainActivity.this::listen); }
         @JavascriptInterface public void stopListening() { runOnUiThread(() -> { listenOnResume = false; speech.stop(); }); }
         @JavascriptInterface public void cancelListening() { runOnUiThread(() -> { listenOnResume = false; speech.cancel(); }); }

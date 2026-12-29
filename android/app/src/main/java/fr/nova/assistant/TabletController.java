@@ -12,46 +12,105 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.AlarmClock;
 import android.provider.CalendarContract;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.KeyEvent;
 
 import java.util.Calendar;
+import java.util.List;
+import java.util.function.Consumer;
 
 /** Exécute les commandes tablette et renvoie la phrase à dire. */
 final class TabletController {
     private static final String NO_CLOCK = "Aucune application d'horloge compatible n'est installée.";
     private static final String NO_CALENDAR = "Aucune application d'agenda n'est installée.";
 
+    /** Commun à la page et au bouton flottant : « stop » arrête l'enchaînement d'où qu'il vienne. */
+    private static final Handler STEPS = new Handler(Looper.getMainLooper());
+    private static volatile String lastReply = "Je n'ai encore rien dit.";
+
     private final Context context;
+    private final Routines routines;
+    private final Consumer<String> say;
     private final AudioManager audio;
 
-    TabletController(Context context) {
+    TabletController(Context context, Consumer<String> say) {
+        this.say = say;
+        routines = new Routines(context);
         this.context = context;
         audio = context.getSystemService(AudioManager.class);
     }
 
     /** Renvoie "" quand la phrase doit être traitée par la page NOVA. */
     String handle(String phrase) {
-        CommandParser.Command c = CommandParser.parse(phrase);
-        if (c == null) return "";
+        Reply managed = routines.manage(phrase);
+        if (managed != null) return remember(managed.text);
+        String actions = routines.actions(phrase);
+        List<CommandParser.Command> steps = CommandParser.parseAll(actions != null ? actions : phrase);
+        if (steps.isEmpty()) return "";
+        CommandParser.Kind first = steps.get(0).kind;
+        if (first == CommandParser.Kind.REPEAT) return lastReply;
+        // Une nouvelle commande remplace l'enchaînement en cours.
+        STEPS.removeCallbacksAndMessages(null);
+        if (first == CommandParser.Kind.STOP) return remember("C'est arrêté.");
+        if (steps.size() == 1) return remember(run(steps.get(0)).text);
+        STEPS.post(() -> runNext(steps, 0));
+        return remember("C'est parti, " + steps.size() + " actions.");
+    }
+
+    Routines routines() { return routines; }
+
+    private static String remember(String text) {
+        if (!text.isEmpty()) lastReply = text;
+        return text;
+    }
+
+    /** Un échec arrête la suite : les actions suivantes s'appliqueraient au mauvais écran. */
+    private void runNext(List<CommandParser.Command> steps, int index) {
+        CommandParser.Command c = steps.get(index);
+        Reply reply = run(c);
+        if (!reply.ok) {
+            say.accept(remember("Je m'arrête à l'action " + (index + 1) + ". "
+                    + (reply.text.isEmpty() ? "Je ne trouve pas l'application « " + c.text + " »." : reply.text)));
+        } else if (c.kind == CommandParser.Kind.READ_SCREEN) {
+            say.accept(reply.text);
+        }
+        if (reply.ok && index + 1 < steps.size()) STEPS.postDelayed(() -> runNext(steps, index + 1), pause(c));
+    }
+
+    /** Temps laissé à l'écran pour changer avant l'action suivante. */
+    private static long pause(CommandParser.Command c) {
+        switch (c.kind) {
+            case WAIT: return c.value * 1000L;
+            case OPEN_APP: case OPEN_URL: case SEARCH: case YOUTUBE: case MAPS: case DIRECTIONS: case PLAY_SEARCH:
+            case OPEN_SETTINGS: case OPEN_WIFI: case OPEN_BLUETOOTH: case OPEN_CALENDAR: return 3000;
+            case VOLUME_SET: case VOLUME_CHANGE: case BRIGHTNESS_SET: case BRIGHTNESS_CHANGE: case MUTE: case UNMUTE: return 200;
+            default: return 1200;
+        }
+    }
+
+    private Reply run(CommandParser.Command c) {
         try {
             return execute(c);
         } catch (RuntimeException e) {
             Log.w("NOVA", "Commande refusée : " + c.kind, e);
-            return "La tablette a refusé cette commande.";
+            return Reply.fail("La tablette a refusé cette commande.");
         }
     }
 
-    private String execute(CommandParser.Command c) {
+    private Reply execute(CommandParser.Command c) {
         switch (c.kind) {
             case HELP:
-                return "Je pilote la tablette. Dites par exemple : ouvre YouTube, volume à cinquante, baisse la luminosité, "
+                return Reply.ok("Je pilote la tablette. Dites par exemple : ouvre YouTube, volume à cinquante, baisse la luminosité, "
                         + "alarme à sept heures, minuteur cinq minutes, ouvre l'agenda, accueil, retour, descends, "
-                        + "ou appuie sur suivant. Je connais aussi l'heure, la météo, les notes et les calculs.";
-            case ASK: return c.text;
+                        + "appuie sur suivant, affiche les numéros, ou lis l'écran. Enchaînez avec « puis » : ouvre YouTube puis monte le son. "
+                        + "Créez vos phrases : quand je dis cinéma, fais luminosité à 20 puis ouvre Netflix. Je connais aussi l'heure, la météo, les notes et les calculs.");
+            case ASK: return Reply.fail(c.text);
             case OPEN_APP: return openApp(c.text);
             case OPEN_URL: return start(new Intent(Intent.ACTION_VIEW, Uri.parse(c.text)), "J'ouvre le site.", "Aucun navigateur n'est installé.");
             case SEARCH: return search(c.text);
@@ -63,10 +122,10 @@ final class TabletController {
             case VOLUME_CHANGE: return setVolume(volume() + c.value);
             case MUTE:
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
-                return "Son coupé.";
+                return Reply.ok("Son coupé.");
             case UNMUTE:
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
-                return "Son rétabli.";
+                return Reply.ok("Son rétabli.");
             case BRIGHTNESS_SET: return setBrightness(c.value, false);
             case BRIGHTNESS_CHANGE: return setBrightness(c.value, true);
             case TORCH_ON: return torch(true);
@@ -90,30 +149,50 @@ final class TabletController {
                         .appendPath("time").appendPath(String.valueOf(System.currentTimeMillis())).build()), "J'ouvre l'agenda.", NO_CALENDAR);
             case ADD_EVENT: return event(c, c.day == CommandParser.Day.OTHER
                     ? "Vérifiez la date dans l'agenda, puis enregistrez." : "L'événement est prêt, il reste à l'enregistrer.");
+            case YOUTUBE: return web("https://www.youtube.com/results?search_query=", c.text, "Je cherche " + c.text + " sur YouTube.");
+            case MAPS: return web("https://www.google.com/maps/search/?api=1&query=", c.text, "Je cherche " + c.text + " sur la carte.");
+            case DIRECTIONS: return web("https://www.google.com/maps/dir/?api=1&destination=", c.text, "Itinéraire vers " + c.text + ".");
+            case PLAY_SEARCH:
+                return start(new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        .putExtra(SearchManager.QUERY, c.text), "Je lance " + c.text + ".", "Aucune application de musique compatible n'est installée.");
+            case WAIT: return Reply.ok("D'accord.");
+            case STOP: case REPEAT: return Reply.ok("D'accord.");
+
             default:
                 NovaAccessibilityService service = NovaAccessibilityService.instance;
                 if (service == null) {
                     settings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                    return "Pour cela, activez NOVA dans les réglages d'accessibilité.";
+                    return Reply.fail("Pour cela, activez NOVA dans les réglages d'accessibilité.");
                 }
                 return service.perform(c);
         }
     }
 
-    private String start(Intent intent, String ok, String missing) {
+    /** Android bloque les ouvertures demandées par une appli cachée, sauf depuis un service d'accessibilité actif. */
+    private Context launcher() {
+        NovaAccessibilityService service = NovaAccessibilityService.instance;
+        return service != null ? service : context;
+    }
+
+    private Reply web(String url, String query, String ok) {
+        return start(new Intent(Intent.ACTION_VIEW, Uri.parse(url + Uri.encode(query))), ok, "Aucun navigateur n'est installé.");
+    }
+
+    private Reply start(Intent intent, String ok, String missing) {
         try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return ok;
+            launcher().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return Reply.ok(ok);
         } catch (ActivityNotFoundException e) {
-            return missing;
+            return Reply.fail(missing);
         }
     }
 
-    private String settings(String action) {
+    private Reply settings(String action) {
         return start(new Intent(action), "J'ouvre les paramètres.", "Cette page de paramètres n'existe pas sur cette tablette.");
     }
 
-    private String openApp(String name) {
+    private Reply openApp(String name) {
         PackageManager pm = context.getPackageManager();
         ResolveInfo best = null;
         int bestScore = 0;
@@ -127,17 +206,17 @@ final class TabletController {
                 bestLength = label.length();
             }
         }
-        if (best == null) return ""; // la page connaît quelques sites et propose sinon une recherche
+        if (best == null) return Reply.NOT_HANDLED; // la page connaît quelques sites et propose sinon une recherche
         Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(best.activityInfo.packageName, best.activityInfo.name);
         return start(launch, "J'ouvre " + best.loadLabel(pm) + ".", "Impossible d'ouvrir cette application.");
     }
 
-    private String search(String query) {
+    private Reply search(String query) {
         String ok = "Recherche en cours : " + query + ".";
         try {
-            context.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return ok;
+            launcher().startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return Reply.ok(ok);
         } catch (ActivityNotFoundException e) {
             return start(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.fr/search?q=" + Uri.encode(query))), ok, "Aucun navigateur n'est installé.");
         }
@@ -147,57 +226,57 @@ final class TabletController {
         return Math.round(100f * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
     }
 
-    private String setVolume(int percent) {
+    private Reply setVolume(int percent) {
         int p = Math.max(0, Math.min(100, percent));
         audio.setStreamVolume(AudioManager.STREAM_MUSIC,
                 Math.round(p / 100f * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), AudioManager.FLAG_SHOW_UI);
-        return "Volume à " + volume() + " pour cent.";
+        return Reply.ok("Volume à " + volume() + " pour cent.");
     }
 
-    private String setBrightness(int value, boolean relative) {
+    private Reply setBrightness(int value, boolean relative) {
         if (!Settings.System.canWrite(context)) {
             start(writeSettingsIntent(context), "", "");
-            return "Autorisez NOVA à modifier les paramètres, puis répétez la commande.";
+            return Reply.fail("Autorisez NOVA à modifier les paramètres, puis répétez la commande.");
         }
         ContentResolver resolver = context.getContentResolver();
         int current = Math.round(Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 2.55f);
         int p = Math.max(1, Math.min(100, relative ? current + value : value));
         Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
         Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, Math.max(1, Math.round(p * 2.55f)));
-        return "Luminosité à " + p + " pour cent.";
+        return Reply.ok("Luminosité à " + p + " pour cent.");
     }
 
     static Intent writeSettingsIntent(Context context) {
         return new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + context.getPackageName()));
     }
 
-    private String torch(boolean on) {
+    private Reply torch(boolean on) {
         CameraManager cameras = context.getSystemService(CameraManager.class);
         try {
             for (String id : cameras.getCameraIdList()) {
                 if (Boolean.TRUE.equals(cameras.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
                     cameras.setTorchMode(id, on);
-                    return on ? "Lampe allumée." : "Lampe éteinte.";
+                    return Reply.ok(on ? "Lampe allumée." : "Lampe éteinte.");
                 }
             }
         } catch (CameraAccessException e) {
-            return "La lampe est utilisée par une autre application.";
+            return Reply.fail("La lampe est utilisée par une autre application.");
         }
-        return "Cette tablette n'a pas de lampe.";
+        return Reply.fail("Cette tablette n'a pas de lampe.");
     }
 
-    private String media(int key, String reply) {
+    private Reply media(int key, String reply) {
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
-        return reply;
+        return Reply.ok(reply);
     }
 
     /** Une alarme Android sonne à la prochaine occurrence de l'heure : tout autre jour passe par l'agenda. */
-    private String alarm(CommandParser.Command c) {
+    private Reply alarm(CommandParser.Command c) {
         Calendar now = Calendar.getInstance();
         boolean laterToday = c.hour * 60 + c.minute > now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         String time = c.hour + " heures" + (c.minute == 0 ? "" : " " + c.minute);
-        if (c.day == CommandParser.Day.TODAY && !laterToday) return time + ", c'est déjà passé aujourd'hui.";
+        if (c.day == CommandParser.Day.TODAY && !laterToday) return Reply.fail(time + ", c'est déjà passé aujourd'hui.");
         if (c.day == CommandParser.Day.OTHER) {
             return event(c, "Une alarme ne peut viser que les prochaines vingt-quatre heures. J'ouvre l'agenda : choisissez la date.");
         }
@@ -212,7 +291,7 @@ final class TabletController {
                 (c.text.isEmpty() ? "Alarme demandée" : "Rappel demandé") + " pour " + (laterToday ? "" : "demain à ") + time + ".", NO_CLOCK);
     }
 
-    private String event(CommandParser.Command c, String reply) {
+    private Reply event(CommandParser.Command c, String reply) {
         Intent intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                 .putExtra(CalendarContract.Events.TITLE, c.text);
         if (c.day != CommandParser.Day.OTHER && (c.hour >= 0 || c.day == CommandParser.Day.TOMORROW)) {

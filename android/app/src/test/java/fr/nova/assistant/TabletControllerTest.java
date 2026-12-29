@@ -18,6 +18,10 @@ import android.os.Process;
 import android.provider.AlarmClock;
 import android.provider.Settings;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -25,16 +29,18 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {31, 34})
 public class TabletControllerTest {
     private Application app;
     private TabletController controller;
+    private final List<String> said = new ArrayList<>();
 
     @Before public void setUp() {
         app = RuntimeEnvironment.getApplication();
-        controller = new TabletController(app);
+        controller = new TabletController(app, said::add);
     }
 
     private Intent started() { return shadowOf(app).getNextStartedActivity(); }
@@ -109,6 +115,40 @@ public class TabletControllerTest {
         assertFalse(shadowOf((AccessibilityService) service).getGesturesDispatched().isEmpty());
         service.onDestroy();
         assertNull(NovaAccessibilityService.instance);
+    }
+
+    @Test public void routineRunsItsSteps() {
+        AudioManager audio = app.getSystemService(AudioManager.class);
+        assertEquals("Routine « cinema » enregistrée, 2 actions.", controller.handle("Quand je dis cinéma, fais volume à fond puis minuteur 5 minutes"));
+        assertEquals("C'est parti, 2 actions.", controller.handle("cinéma"));
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS);
+        assertEquals(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+        assertEquals(AlarmClock.ACTION_SET_TIMER, started().getAction());
+        assertTrue(said.isEmpty());
+        assertEquals("Vos routines : cinema.", controller.handle("mes routines"));
+        assertEquals("Routine « cinema » supprimée.", controller.handle("supprime la routine cinéma"));
+        assertEquals("", controller.handle("cinéma"));
+    }
+
+    @Test public void routineRefusesWhatItCannotRun() {
+        assertTrue(controller.handle("quand je dis retour, fais volume à 0").contains("déjà une commande"));
+        assertTrue(controller.handle("quand je dis magie, fais disparaître le lapin").contains("pas compris"));
+        assertTrue(controller.routines().all().isEmpty());
+    }
+
+    @Test public void chainStopsAtFirstFailure() {
+        controller.handle("ouvre inconnue puis minuteur 5 minutes");
+        ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
+        assertNull(started());
+        assertTrue(said.get(0).startsWith("Je m'arrête à l'action 1"));
+    }
+
+    @Test public void stopCancelsTheRest() {
+        controller.handle("volume à 0 puis attends 10 secondes puis minuteur 5 minutes");
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+        controller.handle("stop");
+        ShadowLooper.idleMainLooper(30, TimeUnit.SECONDS);
+        assertNull(started());
     }
 
     @Test public void screenOpensAndCloses() {

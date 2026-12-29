@@ -1,7 +1,9 @@
 package fr.nova.assistant;
 
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -15,7 +17,9 @@ final class CommandParser {
         PLAY, PAUSE, NEXT, PREVIOUS,
         TIMER, SHOW_TIMERS, ALARM, SHOW_ALARMS, OPEN_CALENDAR, ADD_EVENT,
         HOME, BACK, RECENTS, NOTIFICATIONS, CLOSE_NOTIFICATIONS, QUICK_SETTINGS, LOCK, SCREENSHOT,
-        SCROLL_DOWN, SCROLL_UP, CLICK, WRITE
+        SCROLL_DOWN, SCROLL_UP, CLICK, WRITE,
+        SWIPE_LEFT, SWIPE_RIGHT, LONG_CLICK, CLEAR_TEXT, ENTER, SPLIT_SCREEN, READ_SCREEN, SHOW_NUMBERS, HIDE_NUMBERS,
+        YOUTUBE, MAPS, DIRECTIONS, PLAY_SEARCH, WAIT, STOP, REPEAT
     }
 
     /** Jour demandé pour une alarme ou un événement. */
@@ -64,11 +68,51 @@ final class CommandParser {
                 .replaceAll("\\s+", " ").trim();
     }
 
-    /** Renvoie null quand la phrase n'est pas une commande tablette (la page web la traite alors). */
-    static Command parse(String input) {
-        String raw = input.trim().replaceFirst("(?i)^nova\\b[ ,]*", "")
+    /** Retire « Nova », les formules de politesse et « peux-tu ». */
+    static String strip(String input) {
+        return input.trim().replaceFirst("(?i)^nova\\b[ ,]*", "")
                 .replaceFirst("(?i)[ ,]*s['’ ]il (te|vous) pla[iî]t[ .!]*$", "")
                 .replaceFirst("(?i)^(est-ce que )?(tu peux|peux-tu|peux tu|pouvez-vous) ", "").trim();
+    }
+
+    /**
+     * Découpe « ouvre YouTube puis monte le son ». Une phrase n'est découpée que si chaque morceau est une commande ;
+     * sinon elle est prise en entier. Liste vide si rien n'est reconnu.
+     */
+    static List<Command> parseAll(String input) {
+        String raw = strip(input);
+        List<Command> steps = parts(raw, "(?i)[ ,]+(?:et )?(?:puis|ensuite)[ ,]+(?:ensuite )?");
+        if (steps != null) return steps;
+        Command whole = parse(raw);
+        // « et » fait souvent partie d'un texte dicté ou d'un rappel.
+        boolean dictated = whole != null && (whole.kind == Kind.WRITE || whole.kind == Kind.ADD_EVENT
+                || ((whole.kind == Kind.ALARM || whole.kind == Kind.TIMER) && !whole.text.isEmpty()));
+        steps = dictated ? null : parts(raw, "(?i) et ");
+        if (steps != null) return steps;
+        steps = new ArrayList<>();
+        if (whole != null) steps.add(whole);
+        return steps;
+    }
+
+    private static List<Command> parts(String raw, String separator) {
+        String[] parts = raw.split(separator);
+        if (parts.length < 2) return null;
+        List<Command> steps = new ArrayList<>();
+        for (String part : parts) {
+            List<Command> inner = separator.equals("(?i) et ") ? new ArrayList<>() : parseAll(part);
+            if (inner.isEmpty()) {
+                Command c = parse(part);
+                if (c == null) return null;
+                inner.add(c);
+            }
+            steps.addAll(inner);
+        }
+        return steps;
+    }
+
+    /** Renvoie null quand la phrase n'est pas une commande tablette (la page web la traite alors). */
+    static Command parse(String input) {
+        String raw = strip(input);
         String t = norm(raw);
         if (t.isEmpty()) return null;
         Matcher m;
@@ -78,6 +122,12 @@ final class CommandParser {
         if (m.matches()) return new Command(Kind.WRITE).text(m.group(1));
         m = Pattern.compile("^(?:appuie[sz]?|appuyer|clique[rz]?|touche|tape) (?:sur )?(?:(?:le )?bouton )?(.+)$").matcher(t);
         if (m.matches()) return new Command(Kind.CLICK).text(m.group(1));
+        m = Pattern.compile("^(?:(?:fais un )?appui long|appuie longtemps|appuie longuement|reste appuye|maintiens) (?:sur )?(?:(?:le )?bouton )?(.+)$").matcher(t);
+        if (m.matches()) return new Command(Kind.LONG_CLICK).text(m.group(1));
+        m = Pattern.compile("(?i)^(?:cherche|recherche|trouve|mets|lance)\\s+(.+?)\\s+(?:sur|dans) (youtube|(?:google )?maps|la carte)$").matcher(raw);
+        if (m.matches()) return new Command(m.group(2).equalsIgnoreCase("youtube") ? Kind.YOUTUBE : Kind.MAPS).text(m.group(1));
+        m = Pattern.compile("(?i)^(?:(?:donne[- ]moi |calcule |lance )?(?:l['’])?itin[ée]raire (?:vers|pour|jusqu['’][àa])|emm[èe]ne[- ]moi [àa]|navigue (?:vers|jusqu['’][àa]))\\s+(.+)$").matcher(raw);
+        if (m.matches()) return new Command(Kind.DIRECTIONS).text(m.group(1));
         if (t.matches("^(cherche|recherche|trouve) .+")) {
             return new Command(Kind.SEARCH).text(raw.replaceFirst("^\\S+\\s+", ""));
         }
@@ -86,6 +136,12 @@ final class CommandParser {
         if (t.matches("^(notes?|retiens|ajoute|combien|calcule)\\b.*")) return null;
 
         if (t.matches("^(aide|que sais tu faire|commandes)$")) return new Command(Kind.HELP);
+        if (t.matches("^(stop|arrete|arrete tout|annule|tais toi)$")) return new Command(Kind.STOP);
+        if (t.matches("^(repete|qu as tu dit)$")) return new Command(Kind.REPEAT);
+        if (t.matches("^(attends|patiente)\\b.*")) {
+            int s = duration(t);
+            return s > 60 ? new Command(Kind.ASK).text("Une attente ne peut pas dépasser une minute.") : new Command(Kind.WAIT).value(s > 0 ? s : 2);
+        }
 
         Command c = timeCommand(raw, t);
         if (c != null) return c;
@@ -96,6 +152,9 @@ final class CommandParser {
         if (c != null) return c;
         c = navigation(t);
         if (c != null) return c;
+
+        m = Pattern.compile("(?i)^(?:joue|[ée]coute(?:r)?|mets la musique de|mets la chanson)\\s+(.+?)(?:\\s+sur (?:spotify|deezer|youtube music))?$").matcher(raw);
+        if (m.matches()) return new Command(Kind.PLAY_SEARCH).text(m.group(1));
 
         m = Pattern.compile("^(?:ouvre|ouvrir|lance|demarre|va sur|affiche) (.+)$").matcher(t);
         if (!m.matches()) return null;
@@ -219,6 +278,14 @@ final class CommandParser {
         return s.length() > 6 ? 999999 : Integer.parseInt(s);
     }
 
+    /** Numéro dicté (« 12 », « numéro cinq », « vingt trois »), ou -1. */
+    static int spokenNumber(String text) {
+        String t = norm(text).replaceFirst("^(le )?numero ", "");
+        Matcher m = Pattern.compile("(?:(vingt|trente|quarante|cinquante|soixante) (?:et )?)?" + NUM).matcher(t);
+        if (!m.matches()) return -1;
+        return number(m.group(2)) + (m.group(1) == null ? 0 : NUMBERS.get(m.group(1)));
+    }
+
     private static String label(String raw) {
         return clean(raw.replaceFirst("(?i)^rappelle[- ]moi\\s*", ""));
     }
@@ -273,6 +340,7 @@ final class CommandParser {
     }
 
     private static Command navigation(String t) {
+        Matcher m;
         String track = "(musique|piste|chanson|morceau|titre|video)";
         if (t.matches("^((mets|passe) )?(la |le |a la |au )?" + track + " suivante?$|^suivante?$")) return new Command(Kind.NEXT);
         if (t.matches("^((mets|passe|remets) )?(la |le |a la |au )?" + track + " precedente?$|^precedente?$")) return new Command(Kind.PREVIOUS);
@@ -288,6 +356,16 @@ final class CommandParser {
         if (t.matches("^verrouille( (la tablette|l ecran))?$|^eteins (l ecran|la tablette)$")) return new Command(Kind.LOCK);
         if (t.matches("^((fais|prends) )?(une )?capture( d ecran)?$")) return new Command(Kind.SCREENSHOT);
         if (t.matches("^(descends|plus bas|page suivante|(defile|fais defiler)( vers le bas| en bas)?)$")) return new Command(Kind.SCROLL_DOWN);
+        if (t.matches("^(balaie|balaye|glisse|defile|fais defiler) (vers |a )?(la )?gauche$")) return new Command(Kind.SWIPE_LEFT);
+        if (t.matches("^(balaie|balaye|glisse|defile|fais defiler) (vers |a )?(la )?droite$")) return new Command(Kind.SWIPE_RIGHT);
+        if (t.matches("^(efface|supprime|vide) (le |tout le )?texte$|^efface tout$")) return new Command(Kind.CLEAR_TEXT);
+        if (t.matches("^(valide|entree|appuie sur entree)$")) return new Command(Kind.ENTER);
+        if (t.matches("^((mets|active|quitte|ferme) )?(l |en )?(ecran (partage|divise))$|^partage l ecran$")) return new Command(Kind.SPLIT_SCREEN);
+        if (t.matches("^(lis|lire|lis moi) (l ecran|la page|ce qui est (a l ecran|affiche))$|^(que vois tu|qu est ce qui est affiche)$")) return new Command(Kind.READ_SCREEN);
+        if (t.matches("^((affiche|montre|mets) )?(les )?numeros$")) return new Command(Kind.SHOW_NUMBERS);
+        if (t.matches("^(cache|masque|enleve|retire|ferme) (les )?numeros$")) return new Command(Kind.HIDE_NUMBERS);
+        m = Pattern.compile("^(?:le )?numero " + NUM + "$").matcher(t);
+        if (m.matches()) return new Command(Kind.CLICK).text(m.group(1));
         if (t.matches("^(remonte|monte|plus haut|(defile|fais defiler) (vers le|en) haut)$")) return new Command(Kind.SCROLL_UP);
         return null;
     }

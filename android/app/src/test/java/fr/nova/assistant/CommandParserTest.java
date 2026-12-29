@@ -106,6 +106,49 @@ public class CommandParserTest {
         assertEquals("WRITE [Bonjour à tous, monte le son !]", p("Écris Bonjour à tous, monte le son !"));
     }
 
+    private static String all(String s) {
+        StringBuilder out = new StringBuilder();
+        for (CommandParser.Command c : CommandParser.parseAll(s)) out.append(c.kind).append(c.text.isEmpty() ? "" : "[" + c.text + "]").append(' ');
+        return out.toString().trim();
+    }
+
+    @Test public void chains() {
+        assertEquals("OPEN_APP[youtube] VOLUME_CHANGE", all("Ouvre YouTube puis monte le son"));
+        assertEquals("OPEN_APP[youtube] VOLUME_CHANGE", all("ouvre YouTube et monte le son"));
+        assertEquals("VOLUME_SET BRIGHTNESS_SET LOCK", all("volume à 0 et luminosité à 5, puis verrouille"));
+        assertEquals("WRITE[bonjour et merci] CLICK[envoyer]", all("écris bonjour et merci puis appuie sur envoyer"));
+        assertEquals("WRITE[pause et monte le son]", all("écris pause et monte le son"));
+        assertEquals("WRITE[du pain puis du lait]", all("écris du pain puis du lait"));
+        assertEquals("SEARCH[Tom et Jerry]", all("cherche Tom et Jerry"));
+        assertEquals("ALARM[sortir et pause]", all("rappelle-moi à 15h de sortir et pause"));
+        assertEquals("ALARM", all("alarme à sept heures et demie"));
+        assertEquals("OPEN_APP[youtube] WAIT CLICK[rechercher]", all("ouvre youtube puis attends 5 secondes puis appuie sur rechercher"));
+        assertEquals("", all("note ouvre la porte puis monte le son"));
+    }
+
+    @Test public void newCommands() {
+        assertEquals("YOUTUBE [recette de crêpes]", p("cherche recette de crêpes sur YouTube"));
+        assertEquals("MAPS [boulangerie]", p("trouve boulangerie sur la carte"));
+        assertEquals("DIRECTIONS [Lyon Part-Dieu]", p("itinéraire vers Lyon Part-Dieu"));
+        assertEquals("DIRECTIONS [la gare]", p("emmène-moi à la gare"));
+        assertEquals("PLAY_SEARCH [Édith Piaf]", p("joue Édith Piaf sur Spotify"));
+        assertEquals("PLAY", p("joue la musique"));
+        assertEquals("LONG_CLICK [photo]", p("appui long sur photo"));
+        assertEquals("SWIPE_LEFT", p("balaie vers la gauche"));
+        assertEquals("SCROLL_DOWN", p("défile vers le bas"));
+        assertEquals("READ_SCREEN", p("lis l'écran"));
+        assertEquals("SHOW_NUMBERS", p("affiche les numéros"));
+        assertEquals("CLICK [12]", p("numéro 12"));
+        assertEquals("CLEAR_TEXT", p("efface le texte"));
+        assertEquals("ENTER", p("valide"));
+        assertEquals("SPLIT_SCREEN", p("écran partagé"));
+        assertEquals("STOP", p("stop"));
+        assertEquals("WAIT 3", p("attends 3 secondes"));
+        assertEquals(23, CommandParser.spokenNumber("vingt-trois"));
+        assertEquals(5, CommandParser.spokenNumber("numéro 5"));
+        assertEquals(-1, CommandParser.spokenNumber("envoyer"));
+    }
+
     @Test public void leftToTheWebPage() {
         for (String s : new String[]{"bonjour", "météo", "quelle heure est-il", "note acheter du pain", "note ouvre la porte",
                 "rappelle-moi d'acheter du pain", "lis mes notes", "efface mes notes", "combien font 12 fois 8", "batterie",

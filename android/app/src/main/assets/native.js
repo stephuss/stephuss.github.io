@@ -49,6 +49,23 @@
     }));
   }
 
+  function routines(message) {
+    const box = document.getElementById('routines');
+    if (!box) return;
+    const rows = Object.entries(JSON.parse(N.routines())).map(([name, actions]) => {
+      const row = document.createElement('div'), text = document.createElement('span'), b = document.createElement('button');
+      row.className = 'row'; row.style.alignItems = 'center';
+      text.textContent = `« ${name} » : ${actions}`;
+      b.type = 'button'; b.className = 'btn'; b.style.height = '40px'; b.textContent = '×';
+      b.setAttribute('aria-label', 'Supprimer la routine ' + name);
+      b.onclick = () => routines(N.deleteRoutine(name));
+      row.append(text, b);
+      return row;
+    });
+    document.getElementById('routineMsg').textContent = message || '';
+    box.replaceChildren(...rows);
+  }
+
   window.novaEvent = (type, value) => {
     const u = current && current.id === value ? current : null;
     switch (type) {
@@ -67,8 +84,18 @@
   addEventListener('DOMContentLoaded', () => {
     document.getElementById('fsBtn').hidden = true; // l'application est toujours en plein écran
     const box = document.createElement('div');
-    box.innerHTML = '<label>Autorisations de la tablette</label><div id="rights"></div>';
+    box.innerHTML = '<label>Autorisations de la tablette</label><div id="rights"></div>'
+      + '<label>Mes routines</label><div id="routines"></div>'
+      + '<label for="rName">Quand je dis…</label><input id="rName" placeholder="ex : cinéma">'
+      + '<label for="rDo">NOVA fait…</label><input id="rDo" placeholder="ex : luminosité à 20 puis ouvre Netflix">'
+      + '<div id="routineMsg" role="status" style="color:var(--gold);margin-top:6px"></div>'
+      + '<button type="button" class="btn" id="rAdd" style="margin-top:8px">Ajouter la routine</button>';
     document.getElementById('setForm').lastElementChild.before(box);
+    document.getElementById('rAdd').onclick = () => {
+      const name = document.getElementById('rName'), actions = document.getElementById('rDo');
+      routines(N.saveRoutine(name.value, actions.value));
+    };
+    document.getElementById('setBtn').addEventListener('click', () => { rights(); routines(); });
     rights();
     takePhrase();
   });
