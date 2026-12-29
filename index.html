@@ -70,6 +70,7 @@ form{flex:1;display:flex;gap:10px}
 #boot pre{font:600 15px/1.6 Rajdhani;color:var(--holo);min-width:300px;white-space:pre-wrap}
 #boot button{margin-top:18px}
 dialog{background:#04192a;color:var(--ink);border:1px solid var(--holo);padding:20px;max-width:420px;width:92vw}
+dialog form{display:block}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog label{display:block;margin:10px 0 4px;color:var(--dim)}
 dialog input,dialog select{width:100%;height:44px;background:#021320;border:1px solid var(--line);color:#fff;font:16px Rajdhani;padding:0 10px}
@@ -243,7 +244,7 @@ if(SR){rec=new SR();rec.lang='fr-FR';rec.interimResults=true;rec.continuous=fals
   rec.onstart=()=>{listening=true;mode='listen';target=.5;$('mic').classList.add('on');$('state').textContent='ÉCOUTE'};
   rec.onresult=e=>{let txt='',fin=false;for(const r of e.results){txt+=r[0].transcript;fin=r.isFinal}$('cmd').value=txt;target=.5+Math.random()*.5;
     if(fin){let t=txt.trim();if(cfg.wake){const m=t.match(/^(nova|nauva|nora)[ ,]*(.*)/i);if(!m)return;t=m[2]||'bonjour'}$('cmd').value='';run(t)}};
-  rec.onerror=e=>{if(e.error==='not-allowed'){log('ai','Micro refusé : autorisez-le dans Chrome.');cfg.wake=false}};
+  rec.onerror=e=>{if(e.error==='not-allowed'){log('ai','Micro refusé : autorisez-le dans les réglages.');cfg.wake=false}};
   rec.onend=()=>{listening=false;$('mic').classList.remove('on');if(mode==='listen'){mode='idle';$('state').textContent='EN VEILLE'}
     if(cfg.wake&&!speechSynthesis.speaking)setTimeout(startRec,400)};
 }
@@ -280,6 +281,7 @@ function calc(expr){
 }
 function run(raw){
   if(!raw)return;log('me',raw);const t=norm(raw);let m;
+  if(window.NovaNative){const r=NovaNative.command(raw);if(r){say(r);return}} // application Android : commandes de la tablette
   if(/^(bonjour|salut|hello|coucou|bonsoir)/.test(t)){const h=new Date().getHours();say(`${h<18?'Bonjour':'Bonsoir'} ${cfg.name}. Tous les systèmes sont opérationnels.`)}
   else if(/(qui es tu|presente toi|ton nom)/.test(t))say("Je suis NOVA, votre assistant holographique. Je gère l'heure, la météo, vos notes, les minuteurs, les calculs et l'ouverture de sites.");
   else if(/(aide|que sais tu faire|commandes)/.test(t))say("Dites par exemple : quelle heure est-il, météo, batterie, note acheter du pain, lis mes notes, minuteur cinq minutes, combien font douze fois huit, ouvre YouTube, ou cherche recette de crêpes.");
@@ -321,8 +323,9 @@ const lines=['> Initialisation du noyau NOVA…','> Calibrage des capteurs… OK
 let li=0;(function typeL(){if(li<lines.length){$('bootTxt').textContent+=lines[li++]+'\n';setTimeout(typeL,260)}else $('startBtn').hidden=false})();
 $('startBtn').onclick=()=>{$('boot').style.opacity=0;setTimeout(()=>$('boot').remove(),800);keepAwake();
   const h=new Date().getHours();say(`${h<5||h>=18?'Bonsoir':'Bonjour'} ${cfg.name}. NOVA est en ligne.`);weather(false);if(cfg.wake)setTimeout(startRec,2500)};
+window.NOVA={run,say};
 renderNotes();sys();tick();setInterval(tick,1000);setInterval(sys,15000);size();requestAnimationFrame(frame);
-if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator&&!window.NovaNative&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>

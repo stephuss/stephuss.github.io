@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NOVA</string>
+    <string name="service_name">NOVA – pilotage de la tablette</string>
+    <string name="service_description">Permet à NOVA de revenir à l\'accueil, faire défiler, appuyer sur un bouton ou écrire à votre place, uniquement quand vous le demandez. Un bouton micro flottant s\'affiche par-dessus les autres applications. Le contenu de l\'écran est lu seulement au moment d\'exécuter une commande et n\'est ni enregistré ni envoyé.</string>
+    <string name="mic">Parler à NOVA</string>
+</resources>

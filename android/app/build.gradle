@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+// La page NOVA n'existe qu'une fois, à la racine du dépôt.
+def copyPage = tasks.register('copyPage', Copy) {
+    from rootProject.file('../index.html'), rootProject.file('../manifest.webmanifest'),
+            rootProject.file('../icon-192.png'), rootProject.file('../icon-512.png')
+    into layout.buildDirectory.dir('page')
+}
+
+android {
+    namespace 'fr.nova.assistant'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'fr.nova.assistant'
+        minSdk 33
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions.unitTests.includeAndroidResources = true
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('page')
+}
+
+tasks.named('preBuild') { dependsOn copyPage }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}
