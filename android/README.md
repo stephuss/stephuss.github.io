@@ -4,7 +4,7 @@ Application Android 13+ qui affiche la page NOVA (`../index.html`, copiée à la
 
 ## Installer
 
-1. Copier l'APK sur la tablette et l'ouvrir. Accepter l'installation depuis cette source.
+1. Télécharger [NOVA.apk](https://stephuss.github.io/NOVA.apk) sur la tablette et l'ouvrir. Accepter l'installation depuis cette source.
 2. Au premier lancement, autoriser le micro et la position (la position sert à la météo).
 3. Pour la luminosité et la navigation : ⚙ Réglages de NOVA > « Autorisations de la tablette ».
 4. Si Android affiche « Paramètre restreint » pour l'accessibilité : Paramètres > Applications > NOVA > menu ⋮ >
